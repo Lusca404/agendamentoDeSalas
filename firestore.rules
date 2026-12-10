@@ -1,0 +1,42 @@
+rules_version = '2';
+// Regras da coleção "reunioes" do sistema de agendamento da sala de reunião.
+// Cole este conteúdo em: Console do Firebase > Firestore Database > Regras > Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /reunioes/{id} {
+      function corp() {
+        return request.auth != null
+          && request.auth.token.email.matches('.*@gpssa[.]com[.]br$');
+      }
+      function dono() {
+        return resource.data.uid == request.auth.uid;
+      }
+
+      // Qualquer pessoa pode ver a agenda (tela "Sala agora" e tablet).
+      allow read: if true;
+
+      // Criar: só e-mail corporativo, em nome próprio, das 8h às 18h,
+      // e com justificativa (mín. 20 caracteres) acima de 2h.
+      allow create: if corp()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.start >= 480
+        && request.resource.data.end <= 1080
+        && request.resource.data.end > request.resource.data.start
+        && (request.resource.data.end - request.resource.data.start <= 120
+            || (request.resource.data.justificativa is string
+                && request.resource.data.justificativa.size() >= 20));
+
+      // Estender: só quem reservou, uma única vez, exatamente +1h, até 18h.
+      allow update: if corp() && dono()
+        && resource.data.get('estendida', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['end', 'estendida', 'estendidaEm'])
+        && request.resource.data.end == resource.data.end + 60
+        && request.resource.data.end <= 1080
+        && request.resource.data.estendida == true;
+
+      // Cancelar: só quem reservou.
+      allow delete: if corp() && dono();
+    }
+  }
+}
