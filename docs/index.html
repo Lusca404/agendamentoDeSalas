@@ -200,6 +200,11 @@ h2.sec{margin:0 0 12px;font:400 16px/1.2 var(--display);text-transform:uppercase
 .field label{font:700 12px var(--body);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 .field input{width:100%;min-height:52px;padding:10px 14px;font:600 16px var(--body);color:var(--fg);background:var(--bg);border:2px solid var(--hair);border-radius:10px}
 .field input:focus{border-color:var(--blue)}
+.field textarea{width:100%;min-height:96px;padding:10px 14px;font:600 16px/1.4 var(--body);color:var(--fg);background:var(--bg);border:2px solid var(--hair);border-radius:10px;resize:vertical}
+.field textarea:focus{border-color:var(--blue)}
+.field .count{font-size:12px;color:var(--muted)}
+.field .count.ok{color:var(--ok)}
+.badge.warn{background:var(--surface-2);color:var(--fg);border:1px solid var(--line)}
 .resumo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 24px;margin-top:20px;padding:16px 18px;background:var(--bg);border:1px solid var(--hair);border-radius:12px}
 .resumo strong{display:block;font:400 18px/1.25 var(--display);text-transform:uppercase;text-wrap:balance}
 .resumo .btn{flex:0 1 320px}
@@ -296,12 +301,13 @@ var FIREBASE_CONFIG = {
   var OPEN=8*60, CLOSE=18*60, STEP=30;
   var SETORES=['Administrativo','Financeiro','Comercial','Recursos Humanos','Tecnologia','Operações','Diretoria'];
   var DURS=[30,60,90,120,180,240,300,360];
+  var LIMITE_SEM_JUST=120, MIN_JUST=20, EXTENSAO=60;
   var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   var DOW=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
 
   var db=null, canWrite=true, localMode=false, meetings=[], localSeq=0;
   var now0=new Date();
-  var state={screen:'status',y:now0.getFullYear(),m:now0.getMonth(),date:null,start:null,dur:60,setor:null,outro:false,custom:'',assunto:'',openId:null,confirmId:null};
+  var state={screen:'status',y:now0.getFullYear(),m:now0.getMonth(),date:null,start:null,dur:60,setor:null,outro:false,custom:'',assunto:'',just:'',openId:null,confirmId:null};
   var $=function(id){return document.getElementById(id)};
   var app=$('app');
 
@@ -319,6 +325,19 @@ var FIREBASE_CONFIG = {
   function acStyle(name){return '--ac:var(--a'+colorIdx(name)+')'}
   function letter(name){return esc((name||'?').trim().charAt(0).toUpperCase())}
   function overlap(a,b){return a.start<b.end&&b.start<a.end}
+  function precisaJust(d){return d>LIMITE_SEM_JUST}
+  function justOk(){return !precisaJust(state.dur)||state.just.trim().length>=MIN_JUST}
+  /* Extensão: só a pessoa que reservou, com a reunião em andamento, uma única vez,
+     e só se a hora seguinte estiver livre e terminar até 18h. */
+  function extInfo(x){
+    var k=key(new Date()),m=minNow();
+    if(x.estendida)return {ok:false,why:'Esta reunião já foi estendida uma vez.'};
+    if(!(x.date===k&&x.start<=m&&m<x.end))return {ok:false,why:''};
+    var seg={start:x.end,end:x.end+EXTENSAO};
+    if(seg.end>CLOSE)return {ok:false,why:'Não dá para estender: passaria das 18h.'};
+    if(onDay(x.date).some(function(o){return o.id!==x.id&&overlap(seg,o)}))return {ok:false,why:'Não dá para estender: a próxima hora já está reservada.'};
+    return {ok:true};
+  }
   function onDay(k){return meetings.filter(function(x){return x.date===k}).sort(function(a,b){return a.start-b.start})}
 
   var toastT;
@@ -370,7 +389,8 @@ var FIREBASE_CONFIG = {
        +'<div class="big"><i></i>Ocupada</div>'
        +'<div class="nm">'+esc(cur.setor)+'</div>'
        +(cur.nome?'<div class="ar">Reservada por '+esc(cur.nome)+'</div>':'')
-       +'<div class="ar">'+fmt(cur.start)+' às '+fmt(cur.end)+' · '+durLabel(cur.end-cur.start)+' · termina em '+durLabel(cur.end-m)+'</div>';
+       +'<div class="ar">'+fmt(cur.start)+' às '+fmt(cur.end)+' · '+durLabel(cur.end-cur.start)+' · termina em '+durLabel(cur.end-m)+(cur.estendida?' · estendida':'')+'</div>';
+      if(mine(cur)){var ei=extInfo(cur);h+=ei.ok?'<button class="btn cta" type="button" data-act="ext" data-id="'+esc(cur.id)+'">Estender até '+fmt(cur.end+EXTENSAO)+'</button>':(ei.why?'<div class="ar" style="opacity:.8;font-size:15px">'+esc(ei.why)+'</div>':'')}
     }else if(inHours){
       var nx=list.filter(function(x){return x.start>m})[0];
       h='<section class="now free" aria-live="polite"><div class="lbl">Sala de reunião agora</div>'
@@ -404,12 +424,15 @@ var FIREBASE_CONFIG = {
       h+='<li class="mt'+(done?' done':'')+'"><button class="mt-head" type="button" data-act="toggle" data-id="'+esc(x.id)+'" aria-expanded="'+open+'">'
         +'<span class="mt-time"><b>'+fmt(x.start)+'</b><i>'+fmt(x.end)+'</i></span>'
         +'<span class="mt-main"><span class="area-letter sm" style="'+acStyle(x.setor)+'">'+letter(x.setor)+'</span><span><strong>'+esc(x.setor)+'</strong><span class="sub">'+(x.nome?'Reservada por '+esc(x.nome):'Duração de '+durLabel(x.end-x.start))+'</span></span></span>'
-        +'<span class="mt-side">'+(live?'<span class="badge">Em andamento</span>':(done?'<span class="badge dur">Encerrada</span>':''))+'<span class="badge dur">'+durLabel(x.end-x.start)+'</span></span></button>';
+        +'<span class="mt-side">'+(x.estendida?'<span class="badge warn">Estendida</span>':'')+(live?'<span class="badge">Em andamento</span>':(done?'<span class="badge dur">Encerrada</span>':''))+'<span class="badge dur">'+durLabel(x.end-x.start)+'</span></span></button>';
       if(open){
         h+='<div class="mt-detail"><dl><dt>Setor</dt><dd>'+esc(x.setor)+'</dd>'+(x.nome?'<dt>Reservada por</dt><dd>'+esc(x.nome)+'</dd>':'')+'<dt>Horário</dt><dd>'+fmt(x.start)+' às '+fmt(x.end)+' ('+durLabel(x.end-x.start)+')</dd>'
           +(x.assunto?'<dt>Assunto</dt><dd>'+esc(x.assunto)+'</dd>':'')
+          +(x.justificativa?'<dt>Justificativa</dt><dd>'+esc(x.justificativa)+'</dd>':'')
+          +(x.estendida?'<dt>Extensão</dt><dd>Estendida em 1h'+(x.estendidaEm?' ('+esc(created(x.estendidaEm))+')':'')+'</dd>':'')
           +'<dt>Agendada em</dt><dd>'+esc(created(x.createdAt))+'</dd></dl>'
           +'<div class="mt-actions">'
+          +(mine(x)&&live&&extInfo(x).ok?'<button class="btn sm" type="button" data-act="ext" data-id="'+esc(x.id)+'">Estender até '+fmt(x.end+EXTENSAO)+'</button>':'')
           +(!mine(x)?'<span class="sub">Só quem reservou pode cancelar.</span>':state.confirmId===x.id
             ?'<span class="sub">Cancelar esta reunião?</span><button class="btn sm danger" type="button" data-act="del-yes" data-id="'+esc(x.id)+'">Sim, cancelar</button><button class="btn sm" type="button" data-act="del-no">Manter</button>'
             :'<button class="btn sm danger" type="button" data-act="del" data-id="'+esc(x.id)+'">Cancelar reunião</button>')
@@ -432,9 +455,25 @@ var FIREBASE_CONFIG = {
       +'<section class="card" aria-labelledby="h-hora"><span class="eyebrow">Passo 2</span><h2 class="sec" id="h-hora">Horário e duração</h2><div id="times"></div></section>'
       +'<section class="card full" aria-labelledby="h-setor"><span class="eyebrow">Passo 3</span><h2 class="sec" id="h-setor">Setor e assunto</h2><div id="setores"></div>'
       +'<div class="field"><label for="assunto">Assunto (opcional)</label><input id="assunto" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Alinhamento semanal"></div>'
+      +'<div id="just"></div>'
       +'<div id="resumo" class="resumo"></div><p id="book-err" class="err" role="alert" hidden></p></section></div>';
     $('assunto').value=state.assunto;
-    drawCal();drawTimes();drawSetores();drawResumo();
+    drawCal();drawTimes();drawSetores();drawJust();drawResumo();
+  }
+
+  function drawJust(){
+    var el=$('just');if(!el)return;
+    if(!precisaJust(state.dur)||state.start==null){el.innerHTML='';return}
+    if($('justificativa'))return updJustCount();
+    el.innerHTML='<div class="field"><label for="justificativa">Justificativa (obrigatória para reuniões com mais de 2h)</label>'
+      +'<textarea id="justificativa" maxlength="300" placeholder="Explique por que a reunião precisa de '+esc(durLabel(state.dur))+'. Ex.: treinamento da equipe nova com 3 módulos"></textarea>'
+      +'<span id="just-count" class="count"></span></div>';
+    $('justificativa').value=state.just;updJustCount();
+  }
+  function updJustCount(){
+    var c=$('just-count');if(!c)return;var n=state.just.trim().length;
+    c.textContent=n>=MIN_JUST?'Justificativa ok':'Mínimo de '+MIN_JUST+' caracteres ('+n+'/'+MIN_JUST+')';
+    c.className='count'+(n>=MIN_JUST?' ok':'');
   }
 
   function drawCal(){
@@ -504,7 +543,7 @@ var FIREBASE_CONFIG = {
 
   function drawResumo(){
     var el=$('resumo');if(!el)return;
-    var ok=state.date&&state.start!=null&&setorAtual()&&canWrite;
+    var ok=state.date&&state.start!=null&&setorAtual()&&canWrite&&justOk();
     var txt;
     if(!state.date)txt='Escolha o dia, o horário e o setor';
     else if(state.start==null)txt=longDate(fromKey(state.date))+' · escolha o horário';
@@ -525,14 +564,16 @@ var FIREBASE_CONFIG = {
       state.start=null;drawTimes();drawResumo();
       showErr('Esse horário acabou de ser ocupado por outra reunião. Escolha outro horário.');return;
     }
+    if(!justOk()){showErr('Reuniões com mais de 2h precisam de uma justificativa (mínimo de '+MIN_JUST+' caracteres).');var j=$('justificativa');if(j)j.focus();return}
     if(state.date===key(new Date())&&seg.start<minNow()){showErr('Esse horário já passou. Escolha um horário a partir de agora.');return}
     var data={date:state.date,start:seg.start,end:seg.end,setor:setor,assunto:state.assunto.trim(),createdAt:new Date().toISOString(),uid:user?user.uid:'local',nome:user?userName():'Demonstração'};
+    if(precisaJust(state.dur))data.justificativa=state.just.trim();
     var btn=app.querySelector('[data-act="agendar"]');if(btn)btn.disabled=true;
     try{
       if(db){await db.collection('reunioes').add(data)}
       else{data.id='local-'+(++localSeq);meetings.push(data)}
       toast('Sala agendada para '+fmt(seg.start)+' às '+fmt(seg.end));
-      state.start=null;state.dur=60;state.assunto='';state.setor=null;state.outro=false;state.custom='';
+      state.start=null;state.dur=60;state.assunto='';state.just='';state.setor=null;state.outro=false;state.custom='';
       state.openId=null;
       go('status');
     }catch(e){
@@ -552,6 +593,19 @@ var FIREBASE_CONFIG = {
     }catch(e){state.confirmId=null;toast('Não foi possível cancelar. Só quem reservou pode cancelar.');renderStatus()}
   }
 
+  async function estender(id){
+    var x=meetings.filter(function(o){return o.id===id})[0];if(!x)return;
+    if(!mine(x))return toast('Só quem reservou pode estender a reunião.');
+    var ei=extInfo(x);if(!ei.ok)return toast(ei.why||'Não é possível estender esta reunião.');
+    var upd={end:x.end+EXTENSAO,estendida:true,estendidaEm:new Date().toISOString()};
+    try{
+      if(db&&id.indexOf('local-')!==0)await db.doc('reunioes/'+id).update(upd);
+      else Object.assign(x,upd);
+      toast('Reunião estendida até '+fmt(upd.end));
+      renderStatus();
+    }catch(e){toast('Não foi possível estender agora. Tente de novo.');renderStatus()}
+  }
+
   /* ---------- eventos ---------- */
   app.addEventListener('click',function(e){
     var b=e.target.closest('[data-act]');if(!b)return;
@@ -561,21 +615,23 @@ var FIREBASE_CONFIG = {
     if(a==='del'){state.confirmId=b.dataset.id;return renderStatus()}
     if(a==='del-no'){state.confirmId=null;return renderStatus()}
     if(a==='del-yes')return cancelar(b.dataset.id);
+    if(a==='ext')return estender(b.dataset.id);
     if(a==='prev'||a==='next'){var d=new Date(state.y,state.m+(a==='next'?1:-1),1);state.y=d.getFullYear();state.m=d.getMonth();return drawCal()}
     if(a==='day'){state.date=b.dataset.k;state.start=null;state.dur=60;showErr('');drawCal();drawTimes();return drawResumo()}
     if(a==='slot'){
       state.start=+b.dataset.t;
       var md=maxDur(state.date,state.start);
       if(state.dur>md){state.dur=DURS.filter(function(x){return x<=md}).pop()||STEP}
-      showErr('');drawTimes();return drawResumo();
+      showErr('');drawTimes();drawJust();return drawResumo();
     }
-    if(a==='dur'){state.dur=+b.dataset.d;drawTimes();return drawResumo()}
+    if(a==='dur'){state.dur=+b.dataset.d;drawTimes();drawJust();return drawResumo()}
     if(a==='setor'){state.outro=false;state.setor=b.dataset.s;drawSetores();return drawResumo()}
     if(a==='outro'){state.outro=true;drawSetores();return drawResumo()}
     if(a==='agendar')return agendar();
   });
   app.addEventListener('input',function(e){
     if(e.target.id==='assunto')state.assunto=e.target.value;
+    if(e.target.id==='justificativa'){state.just=e.target.value;updJustCount();drawResumo()}
     if(e.target.id==='custom'){state.custom=e.target.value;drawResumo()}
   });
 
@@ -584,7 +640,7 @@ var FIREBASE_CONFIG = {
     if(state.screen==='status')return renderStatus();
     if(state.start!=null&&state.date&&slotInfo(state.date,state.start).st!=='free'){state.start=null}
     if(state.start!=null&&state.dur>maxDur(state.date,state.start)){state.dur=DURS.filter(function(x){return x<=maxDur(state.date,state.start)}).pop()||STEP}
-    drawCal();drawTimes();drawResumo();
+    drawCal();drawTimes();drawJust();drawResumo();
   }
 
   /* ---------- login (Firebase Authentication) ---------- */
