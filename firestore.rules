@@ -11,6 +11,11 @@ service cloud.firestore {
       function dono() {
         return resource.data.uid == request.auth.uid;
       }
+      // Conta fixa do tablet na entrada da sala (modo ?tablet).
+      function tablet() {
+        return request.auth != null
+          && request.auth.token.email == 'sala.tablet@gpssa.com.br';
+      }
 
       // Qualquer pessoa pode ver a agenda (tela "Sala agora" e tablet).
       allow read: if true;
@@ -26,8 +31,8 @@ service cloud.firestore {
             || (request.resource.data.justificativa is string
                 && request.resource.data.justificativa.size() >= 20));
 
-      // Estender: só quem reservou, uma única vez, exatamente +1h, até 18h.
-      allow update: if corp() && dono()
+      // Estender: quem reservou (ou o tablet da sala), uma única vez, exatamente +1h, até 18h.
+      allow update: if corp() && (dono() || tablet())
         && resource.data.get('estendida', false) == false
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['end', 'estendida', 'estendidaEm'])
