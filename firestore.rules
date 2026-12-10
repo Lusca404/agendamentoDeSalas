@@ -1,42 +1,62 @@
 rules_version = '2';
-// Regras da coleção "reunioes" do sistema de agendamento da sala de reunião.
-// Cole este conteúdo em: Console do Firebase > Firestore Database > Regras > Publicar.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /reunioes/{id} {
-      function corp() {
-        return request.auth != null
-          && request.auth.token.email.matches('.*@gpssa[.]com[.]br$');
-      }
-      function dono() {
-        return resource.data.uid == request.auth.uid;
-      }
 
-      // Qualquer pessoa pode ver a agenda (tela "Sala agora" e tablet).
+    function isCompany() {
+      return request.auth != null
+        && request.auth.token.email.matches('.*@gpssa[.]com[.]br');
+    }
+
+    // Conta fixa do tablet na entrada da sala (modo ?tablet).
+    function isTablet() {
+      return request.auth != null
+        && request.auth.token.email == 'sala.tablet@gpssa.com.br';
+    }
+
+    match /reunioes/{id} {
       allow read: if true;
 
-      // Criar: só e-mail corporativo, em nome próprio, das 8h às 18h,
-      // e com justificativa (mín. 20 caracteres) acima de 2h.
-      allow create: if corp()
+      allow create: if isCompany()
+        && request.resource.data.keys().hasOnly(['date','start','end','setor','assunto','nome','uid','createdAt','justificativa','origem'])
         && request.resource.data.uid == request.auth.uid
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() > 0
+        && request.resource.data.nome.size() <= 60
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.start is int
+        && request.resource.data.end is int
         && request.resource.data.start >= 480
         && request.resource.data.end <= 1080
         && request.resource.data.end > request.resource.data.start
+        && request.resource.data.setor is string
+        && request.resource.data.setor.size() > 0
+        && request.resource.data.setor.size() <= 40
+        && request.resource.data.assunto is string
+        && request.resource.data.assunto.size() <= 80
+        && request.resource.data.createdAt is string
+        // Mais de 2h: justificativa obrigatória (20 a 300 caracteres).
         && (request.resource.data.end - request.resource.data.start <= 120
             || (request.resource.data.justificativa is string
-                && request.resource.data.justificativa.size() >= 20));
+                && request.resource.data.justificativa.size() >= 20
+                && request.resource.data.justificativa.size() <= 300))
+        // Reservas feitas pelo tablet só podem vir da conta do tablet.
+        && (!('origem' in request.resource.data)
+            || (request.resource.data.origem == 'tablet' && isTablet()));
 
-      // Estender: só quem reservou, uma única vez, exatamente +1h, até 18h.
-      allow update: if corp() && dono()
+      // Estender: quem reservou (ou o tablet), uma única vez, exatamente +1h, até 18h.
+      allow update: if isCompany()
+        && (resource.data.get('uid', '') == request.auth.uid || isTablet())
         && resource.data.get('estendida', false) == false
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['end', 'estendida', 'estendidaEm'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end','estendida','estendidaEm'])
         && request.resource.data.end == resource.data.end + 60
         && request.resource.data.end <= 1080
-        && request.resource.data.estendida == true;
+        && request.resource.data.estendida == true
+        && request.resource.data.estendidaEm is string;
 
-      // Cancelar: só quem reservou.
-      allow delete: if corp() && dono();
+      allow delete: if isCompany()
+        && resource.data.get('uid', '') == request.auth.uid;
     }
   }
 }
