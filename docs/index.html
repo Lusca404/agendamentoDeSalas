@@ -227,6 +227,19 @@ h2.sec{margin:0 0 12px;font:400 16px/1.2 var(--display);text-transform:uppercase
 
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;max-width:min(92vw,520px);padding:12px 18px;border-radius:10px;background:var(--fg);color:var(--bg);font-weight:700;text-align:center}
 
+.btn.xl{min-height:80px;padding:14px 32px;font:400 clamp(20px,2.4vw,28px) var(--display);text-transform:uppercase;letter-spacing:.01em}
+.now .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
+.now .acts .cta{margin-top:0}
+.now.free .btn.xl.primary{background:var(--ok);color:#fff;border-color:transparent}
+.dicas{margin:14px 0 0;padding:0 0 0 20px;display:grid;gap:6px;font-weight:600}
+.ok-acts{display:grid;gap:10px;margin-top:18px}
+.ok-acts .btn{width:100%}
+.q-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.q-lbl{display:block;margin-top:16px;font:700 12px var(--body);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.tablet-tag{font:700 13px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+body.tablet .wrap{max-width:none}
+body.tablet .now .big{font-size:clamp(56px,10vw,130px)}
+
 @media (max-width:1000px){
   .status,.book{grid-template-columns:minmax(0,1fr)}
   .user-box{min-width:0}
@@ -275,6 +288,8 @@ h2.sec{margin:0 0 12px;font:400 16px/1.2 var(--display);text-transform:uppercase
   <button class="nav-item" type="button" data-go="book">Marcar reunião</button>
 </nav>
 <div id="toast" class="toast" role="status" hidden></div>
+<div id="okm" class="modal" hidden><div id="ok-card" class="auth-card" role="dialog" aria-modal="true" aria-labelledby="ok-title"></div></div>
+<div id="quick" class="modal" hidden><div id="quick-card" class="auth-card" role="dialog" aria-modal="true" aria-labelledby="quick-title"></div></div>
 <div id="auth" class="modal" hidden><div id="auth-card" class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title"></div></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -302,12 +317,18 @@ var FIREBASE_CONFIG = {
   var SETORES=['Administrativo','Financeiro','Comercial','Recursos Humanos','Tecnologia','Operações','Diretoria'];
   var DURS=[30,60,90,120,180,240,300,360];
   var LIMITE_SEM_JUST=120, MIN_JUST=20, EXTENSAO=60;
+  /* Modo tablet: abra o site com ?tablet no endereço (ex.: .../?tablet). */
+  var TABLET=/[?&](tablet|modo=tablet)(\b|=|&|$)/i.test(location.search);
+  var TABLET_EMAIL='sala.tablet@gpssa.com.br';
+  var DICAS=['Deixe a mesa limpa e organizada','Desligue o ar-condicionado','Desligue a TV e guarde os controles','Coloque as cadeiras no lugar','Apague as luzes e feche a porta','Se terminar antes, cancele a reserva para liberar a sala'];
+  var USO_RAPIDO=[30,60];
+  if(TABLET)document.body.classList.add('tablet');
   var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   var DOW=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
 
   var db=null, canWrite=true, localMode=false, meetings=[], localSeq=0;
   var now0=new Date();
-  var state={screen:'status',y:now0.getFullYear(),m:now0.getMonth(),date:null,start:null,dur:60,setor:null,outro:false,custom:'',assunto:'',just:'',openId:null,confirmId:null};
+  var state={screen:'status',y:now0.getFullYear(),m:now0.getMonth(),date:null,start:null,dur:60,setor:null,outro:false,custom:'',assunto:'',just:'',nomeT:'',openId:null,confirmId:null,q:null};
   var $=function(id){return document.getElementById(id)};
   var app=$('app');
 
@@ -390,12 +411,13 @@ var FIREBASE_CONFIG = {
        +'<div class="nm">'+esc(cur.setor)+'</div>'
        +(cur.nome?'<div class="ar">Reservada por '+esc(cur.nome)+'</div>':'')
        +'<div class="ar">'+fmt(cur.start)+' às '+fmt(cur.end)+' · '+durLabel(cur.end-cur.start)+' · termina em '+durLabel(cur.end-m)+(cur.estendida?' · estendida':'')+'</div>';
-      if(mine(cur)){var ei=extInfo(cur);h+=ei.ok?'<button class="btn cta" type="button" data-act="ext" data-id="'+esc(cur.id)+'">Estender até '+fmt(cur.end+EXTENSAO)+'</button>':(ei.why?'<div class="ar" style="opacity:.8;font-size:15px">'+esc(ei.why)+'</div>':'')}
+      if(mine(cur)||TABLET){var ei=extInfo(cur);h+=ei.ok?'<button class="btn cta" type="button" data-act="ext" data-id="'+esc(cur.id)+'">Estender até '+fmt(cur.end+EXTENSAO)+'</button>':(ei.why?'<div class="ar" style="opacity:.8;font-size:15px">'+esc(ei.why)+'</div>':'')}
     }else if(inHours){
       var nx=list.filter(function(x){return x.start>m})[0];
       h='<section class="now free" aria-live="polite"><div class="lbl">Sala de reunião agora</div>'
        +'<div class="big"><i></i>Livre</div>'
        +'<div class="ar">'+(nx?'Próxima reunião hoje às '+fmt(nx.start)+', do setor '+esc(nx.setor)+'.':'Sem mais reuniões marcadas para hoje.')+'</div>';
+      if(TABLET&&quickLimit()-m>=15)h+='<div class="acts"><button class="btn primary xl" type="button" data-act="quick">Usar agora</button></div>';
     }else{
       var p=nextAfter();
       h='<section class="now off" aria-live="polite"><div class="lbl">Sala de reunião agora</div>'
@@ -403,7 +425,7 @@ var FIREBASE_CONFIG = {
        +'<div class="ar">A sala é agendada de segunda a sexta, das 8h às 18h.'+(p?' Próxima reunião: '+longDate(fromKey(p.date)).toLowerCase()+', às '+fmt(p.start)+' ('+esc(p.setor)+').':'')+'</div>';
     }
     if(!wk)h+=timeline(list,true);
-    h+='<button class="btn primary cta" type="button" data-act="goto-book">Marcar reunião</button></section>';
+    h+='<button class="btn '+(TABLET?'xl ':'primary ')+'cta" type="button" data-act="goto-book">Marcar reunião</button></section>';
     return h;
   }
 
@@ -429,11 +451,12 @@ var FIREBASE_CONFIG = {
         h+='<div class="mt-detail"><dl><dt>Setor</dt><dd>'+esc(x.setor)+'</dd>'+(x.nome?'<dt>Reservada por</dt><dd>'+esc(x.nome)+'</dd>':'')+'<dt>Horário</dt><dd>'+fmt(x.start)+' às '+fmt(x.end)+' ('+durLabel(x.end-x.start)+')</dd>'
           +(x.assunto?'<dt>Assunto</dt><dd>'+esc(x.assunto)+'</dd>':'')
           +(x.justificativa?'<dt>Justificativa</dt><dd>'+esc(x.justificativa)+'</dd>':'')
+          +(x.origem==='tablet'?'<dt>Origem</dt><dd>Tablet da sala</dd>':'')
           +(x.estendida?'<dt>Extensão</dt><dd>Estendida em 1h'+(x.estendidaEm?' ('+esc(created(x.estendidaEm))+')':'')+'</dd>':'')
           +'<dt>Agendada em</dt><dd>'+esc(created(x.createdAt))+'</dd></dl>'
           +'<div class="mt-actions">'
-          +(mine(x)&&live&&extInfo(x).ok?'<button class="btn sm" type="button" data-act="ext" data-id="'+esc(x.id)+'">Estender até '+fmt(x.end+EXTENSAO)+'</button>':'')
-          +(!mine(x)?'<span class="sub">Só quem reservou pode cancelar.</span>':state.confirmId===x.id
+          +((mine(x)||TABLET)&&live&&extInfo(x).ok?'<button class="btn sm" type="button" data-act="ext" data-id="'+esc(x.id)+'">Estender até '+fmt(x.end+EXTENSAO)+'</button>':'')
+          +(TABLET?'<span class="sub">Para cancelar, use o site no computador.</span>':!mine(x)?'<span class="sub">Só quem reservou pode cancelar.</span>':state.confirmId===x.id
             ?'<span class="sub">Cancelar esta reunião?</span><button class="btn sm danger" type="button" data-act="del-yes" data-id="'+esc(x.id)+'">Sim, cancelar</button><button class="btn sm" type="button" data-act="del-no">Manter</button>'
             :'<button class="btn sm danger" type="button" data-act="del" data-id="'+esc(x.id)+'">Cancelar reunião</button>')
           +'</div></div>';
@@ -454,10 +477,11 @@ var FIREBASE_CONFIG = {
       +'<section class="card" aria-labelledby="h-dia"><span class="eyebrow">Passo 1</span><h2 class="sec" id="h-dia">Escolha o dia</h2><div id="cal"></div></section>'
       +'<section class="card" aria-labelledby="h-hora"><span class="eyebrow">Passo 2</span><h2 class="sec" id="h-hora">Horário e duração</h2><div id="times"></div></section>'
       +'<section class="card full" aria-labelledby="h-setor"><span class="eyebrow">Passo 3</span><h2 class="sec" id="h-setor">Setor e assunto</h2><div id="setores"></div>'
+      +(TABLET?'<div class="field"><label for="nome-t">Seu nome</label><input id="nome-t" type="text" maxlength="60" autocomplete="off" placeholder="Nome e sobrenome"></div>':'')
       +'<div class="field"><label for="assunto">Assunto (opcional)</label><input id="assunto" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Alinhamento semanal"></div>'
       +'<div id="just"></div>'
       +'<div id="resumo" class="resumo"></div><p id="book-err" class="err" role="alert" hidden></p></section></div>';
-    $('assunto').value=state.assunto;
+    $('assunto').value=state.assunto;if($('nome-t'))$('nome-t').value=state.nomeT;
     drawCal();drawTimes();drawSetores();drawJust();drawResumo();
   }
 
@@ -543,12 +567,12 @@ var FIREBASE_CONFIG = {
 
   function drawResumo(){
     var el=$('resumo');if(!el)return;
-    var ok=state.date&&state.start!=null&&setorAtual()&&canWrite&&justOk();
+    var ok=state.date&&state.start!=null&&setorAtual()&&canWrite&&justOk()&&(!TABLET||state.nomeT.trim().length>=2);
     var txt;
     if(!state.date)txt='Escolha o dia, o horário e o setor';
     else if(state.start==null)txt=longDate(fromKey(state.date))+' · escolha o horário';
     else txt=longDate(fromKey(state.date))+' · '+fmt(state.start)+' às '+fmt(state.start+state.dur)+' ('+durLabel(state.dur)+')'+(setorAtual()?' · '+setorAtual():'');
-    el.innerHTML='<div style="min-width:0"><span class="eyebrow">Resumo</span><strong>'+esc(txt)+'</strong>'+(user?'<span class="sub" style="display:block;margin-top:4px">Reservando como '+esc(userName())+'</span>':'')+(canWrite?'':'<span class="err" style="display:block;margin-top:6px">Seu acesso não permite agendar. Peça acesso de colaborador ao administrador.</span>')+'</div>'
+    el.innerHTML='<div style="min-width:0"><span class="eyebrow">Resumo</span><strong>'+esc(txt)+'</strong>'+(TABLET?'<span class="sub" style="display:block;margin-top:4px">'+(state.nomeT.trim().length>=2?'Reservando como '+esc(state.nomeT.trim())+' pelo tablet':'Digite seu nome para reservar')+'</span>':(user?'<span class="sub" style="display:block;margin-top:4px">Reservando como '+esc(userName())+'</span>':''))+(canWrite?'':'<span class="err" style="display:block;margin-top:6px">Seu acesso não permite agendar. Peça acesso de colaborador ao administrador.</span>')+'</div>'
       +'<button class="btn primary big" type="button" data-act="agendar"'+(ok?'':' disabled')+'>Agendar sala</button>';
   }
 
@@ -564,18 +588,21 @@ var FIREBASE_CONFIG = {
       state.start=null;drawTimes();drawResumo();
       showErr('Esse horário acabou de ser ocupado por outra reunião. Escolha outro horário.');return;
     }
+    if(TABLET&&state.nomeT.trim().length<2){showErr('Digite seu nome.');var nt=$('nome-t');if(nt)nt.focus();return}
     if(!justOk()){showErr('Reuniões com mais de 2h precisam de uma justificativa (mínimo de '+MIN_JUST+' caracteres).');var j=$('justificativa');if(j)j.focus();return}
     if(state.date===key(new Date())&&seg.start<minNow()){showErr('Esse horário já passou. Escolha um horário a partir de agora.');return}
-    var data={date:state.date,start:seg.start,end:seg.end,setor:setor,assunto:state.assunto.trim(),createdAt:new Date().toISOString(),uid:user?user.uid:'local',nome:user?userName():'Demonstração'};
+    var data={date:state.date,start:seg.start,end:seg.end,setor:setor,assunto:state.assunto.trim(),createdAt:new Date().toISOString(),uid:user?user.uid:'local',nome:TABLET?state.nomeT.trim().replace(/\s+/g,' '):(user?userName():'Demonstração')};
+    if(TABLET)data.origem='tablet';
     if(precisaJust(state.dur))data.justificativa=state.just.trim();
     var btn=app.querySelector('[data-act="agendar"]');if(btn)btn.disabled=true;
     try{
       if(db){await db.collection('reunioes').add(data)}
       else{data.id='local-'+(++localSeq);meetings.push(data)}
-      toast('Sala agendada para '+fmt(seg.start)+' às '+fmt(seg.end));
-      state.start=null;state.dur=60;state.assunto='';state.just='';state.setor=null;state.outro=false;state.custom='';
+      var salvo=Object.assign({},data);
+      state.start=null;state.dur=60;state.assunto='';state.just='';state.nomeT='';state.setor=null;state.outro=false;state.custom='';
       state.openId=null;
       go('status');
+      confirmar(salvo);
     }catch(e){
       if(btn)btn.disabled=false;
       var c=e&&e.code;
@@ -595,7 +622,7 @@ var FIREBASE_CONFIG = {
 
   async function estender(id){
     var x=meetings.filter(function(o){return o.id===id})[0];if(!x)return;
-    if(!mine(x))return toast('Só quem reservou pode estender a reunião.');
+    if(!mine(x)&&!TABLET)return toast('Só quem reservou pode estender a reunião.');
     var ei=extInfo(x);if(!ei.ok)return toast(ei.why||'Não é possível estender esta reunião.');
     var upd={end:x.end+EXTENSAO,estendida:true,estendidaEm:new Date().toISOString()};
     try{
@@ -604,6 +631,88 @@ var FIREBASE_CONFIG = {
       toast('Reunião estendida até '+fmt(upd.end));
       renderStatus();
     }catch(e){toast('Não foi possível estender agora. Tente de novo.');renderStatus()}
+  }
+
+  /* ---------- confirmação com dicas de uso ---------- */
+  function confirmar(x){
+    var c=$('ok-card');
+    c.innerHTML='<div class="auth-top"><div><span class="eyebrow">Reserva confirmada</span><h2 id="ok-title">'+esc(fmt(x.start))+' às '+esc(fmt(x.end))+'</h2></div><button class="auth-x" type="button" data-ok="close" aria-label="Fechar">✕</button></div>'
+      +'<p class="hint">'+esc(longDate(fromKey(x.date)))+' · '+esc(durLabel(x.end-x.start))+' · '+esc(x.setor)+'</p>'
+      +'<span class="q-lbl">Antes de sair da sala</span><ul class="dicas">'+DICAS.map(function(d){return '<li>'+esc(d)+'</li>'}).join('')+'</ul>'
+      +'<div class="ok-acts"><button class="btn primary big" type="button" data-ok="close">Ok, entendi</button></div>';
+    $('okm').hidden=false;
+    if(TABLET){clearTimeout(okT);okT=setTimeout(function(){$('okm').hidden=true},20000)}
+  }
+  var okT;
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-ok]');
+    if(!b){if(e.target.id==='okm')$('okm').hidden=true;return}
+    if(b.dataset.ok==='close')$('okm').hidden=true;
+  });
+
+  /* ---------- usar agora (reserva rápida) ---------- */
+  function quickLimit(){
+    var n=new Date(),k=key(n),m=minNow(),lim=CLOSE;
+    if(isWk(n)||m<OPEN||m>=CLOSE)return m;
+    onDay(k).forEach(function(x){if(x.start>m&&x.start<lim)lim=x.start;if(x.start<=m&&m<x.end)lim=m});
+    return lim;
+  }
+  function abrirQuick(){
+    if(auth&&!canBook()){openAuth('login',null);return}
+    state.q={nome:'',setor:null,dur:null};drawQuick();$('quick').hidden=false;
+    var i=$('q-nome');if(i)i.focus();
+  }
+  function drawQuick(){
+    var q=state.q,m=minNow(),lim=quickLimit(),max=lim-m;
+    if(q.dur==null||q.dur>max)q.dur=USO_RAPIDO.filter(function(d){return d<=max}).pop()||max;
+    var fim=Math.min(m+q.dur,lim);
+    var h='<div class="auth-top"><div><span class="eyebrow">Reserva rápida</span><h2 id="quick-title">Usar a sala agora</h2></div><button class="auth-x" type="button" data-q="close" aria-label="Fechar">✕</button></div>'
+      +'<div class="field"><label for="q-nome">Seu nome</label><input id="q-nome" type="text" maxlength="60" autocomplete="off" placeholder="Nome e sobrenome"></div>'
+      +'<span class="q-lbl">Setor</span><div class="q-chips">'+SETORES.map(function(s){return '<button class="chip" type="button" data-q="setor" data-s="'+esc(s)+'" aria-pressed="'+(q.setor===s)+'">'+esc(s)+'</button>'}).join('')+'</div>'
+      +'<span class="q-lbl">Por quanto tempo</span><div class="q-chips">';
+    USO_RAPIDO.forEach(function(d){h+='<button class="chip" type="button" data-q="dur" data-d="'+d+'" aria-pressed="'+(q.dur===d)+'"'+(d>max?' disabled':'')+'>'+durLabel(d)+'</button>'});
+    if(max<USO_RAPIDO[USO_RAPIDO.length-1]&&USO_RAPIDO.indexOf(max)<0)h+='<button class="chip" type="button" data-q="dur" data-d="'+max+'" aria-pressed="'+(q.dur===max)+'">Até '+fmt(lim)+'</button>';
+    h+='</div><p class="hint">'+(lim<CLOSE&&lim-m<=60?'A próxima reunião começa às '+fmt(lim)+'.':'')+'</p>'
+      +'<p id="q-err" class="err" role="alert" hidden></p>'
+      +'<button class="btn primary big" type="button" data-q="ok"'+(q.nome.trim().length>=2&&q.setor?'':' disabled')+'>Reservar até '+fmt(fim)+'</button>';
+    $('quick-card').innerHTML=h;$('q-nome').value=q.nome;
+  }
+  async function salvarQuick(){
+    var q=state.q;if(!q)return;
+    var m=minNow(),lim=quickLimit(),fim=Math.min(m+q.dur,lim),e=$('q-err');
+    if(fim-m<5){e.textContent='A sala não está mais livre agora.';e.hidden=false;return}
+    var data={date:key(new Date()),start:m,end:fim,setor:q.setor,assunto:'',createdAt:new Date().toISOString(),uid:user?user.uid:'local',nome:q.nome.trim().replace(/\s+/g,' '),origem:'tablet'};
+    try{
+      if(db){await db.collection('reunioes').add(data)}else{data.id='local-'+(++localSeq);meetings.push(data)}
+      $('quick').hidden=true;state.q=null;renderStatus();confirmar(data);
+    }catch(err){e.textContent='Não foi possível reservar agora. Tente de novo.';e.hidden=false}
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-q]');
+    if(!b){if(e.target.id==='quick'){$('quick').hidden=true;state.q=null}return}
+    var a=b.dataset.q,q=state.q;
+    if(a==='close'){$('quick').hidden=true;state.q=null;return}
+    if(!q)return;
+    if(a==='setor'){q.setor=b.dataset.s;drawQuick()}
+    if(a==='dur'){q.dur=+b.dataset.d;drawQuick()}
+    if(a==='ok')salvarQuick();
+  });
+  document.addEventListener('input',function(e){
+    if(e.target.id==='q-nome'&&state.q){state.q.nome=e.target.value;var b=$('quick-card').querySelector('[data-q="ok"]');if(b)b.disabled=!(state.q.nome.trim().length>=2&&state.q.setor)}
+  });
+
+  /* ---------- tablet: volta sozinho para "Sala agora" e mantém a tela ligada ---------- */
+  if(TABLET){
+    var idleT;
+    var resetIdle=function(){clearTimeout(idleT);idleT=setTimeout(function(){
+      $('quick').hidden=true;$('okm').hidden=true;state.q=null;
+      state.start=null;state.dur=60;state.assunto='';state.just='';state.nomeT='';state.setor=null;state.outro=false;state.custom='';state.openId=null;
+      if(state.screen!=='status')go('status');else renderStatus();
+    },90000)};
+    ['click','input','touchstart','keydown'].forEach(function(ev){document.addEventListener(ev,resetIdle,true)});
+    resetIdle();
+    var wake=function(){try{if(navigator.wakeLock&&document.visibilityState==='visible')navigator.wakeLock.request('screen').catch(function(){})}catch(e){}};
+    document.addEventListener('visibilitychange',wake);wake();
   }
 
   /* ---------- eventos ---------- */
@@ -616,6 +725,7 @@ var FIREBASE_CONFIG = {
     if(a==='del-no'){state.confirmId=null;return renderStatus()}
     if(a==='del-yes')return cancelar(b.dataset.id);
     if(a==='ext')return estender(b.dataset.id);
+    if(a==='quick')return abrirQuick();
     if(a==='prev'||a==='next'){var d=new Date(state.y,state.m+(a==='next'?1:-1),1);state.y=d.getFullYear();state.m=d.getMonth();return drawCal()}
     if(a==='day'){state.date=b.dataset.k;state.start=null;state.dur=60;showErr('');drawCal();drawTimes();return drawResumo()}
     if(a==='slot'){
@@ -631,6 +741,7 @@ var FIREBASE_CONFIG = {
   });
   app.addEventListener('input',function(e){
     if(e.target.id==='assunto')state.assunto=e.target.value;
+    if(e.target.id==='nome-t'){state.nomeT=e.target.value;drawResumo()}
     if(e.target.id==='justificativa'){state.just=e.target.value;updJustCount();drawResumo()}
     if(e.target.id==='custom'){state.custom=e.target.value;drawResumo()}
   });
@@ -654,6 +765,7 @@ var FIREBASE_CONFIG = {
   function renderUserBox(){
     var b=$('user-box');if(!b)return;
     if(!auth){b.innerHTML='';return}
+    if(TABLET){b.innerHTML=user?'<span class="tablet-tag">Tablet da sala</span>':'<button class="btn sm" type="button" data-auth="open">Entrar (configurar tablet)</button>';return}
     b.innerHTML=user
       ?'<span class="user-name" title="'+esc(user.email)+'">'+esc(userName())+'</span><button class="btn sm" type="button" data-auth="logout">Sair</button>'
       :'<button class="btn sm" type="button" data-auth="open">Entrar</button>';
