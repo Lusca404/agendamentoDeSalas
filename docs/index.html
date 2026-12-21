@@ -290,7 +290,6 @@ body.tablet .now .big{font-size:clamp(56px,10vw,130px)}
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="okm" class="modal" hidden><div id="ok-card" class="auth-card" role="dialog" aria-modal="true" aria-labelledby="ok-title"></div></div>
 <div id="quick" class="modal" hidden><div id="quick-card" class="auth-card" role="dialog" aria-modal="true" aria-labelledby="quick-title"></div></div>
-<div id="auth" class="modal" hidden><div id="auth-card" class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title"></div></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -456,7 +455,7 @@ var FIREBASE_CONFIG = {
           +'<dt>Agendada em</dt><dd>'+esc(created(x.createdAt))+'</dd></dl>'
           +'<div class="mt-actions">'
           +((mine(x)||TABLET)&&live&&extInfo(x).ok?'<button class="btn sm" type="button" data-act="ext" data-id="'+esc(x.id)+'">Estender até '+fmt(x.end+EXTENSAO)+'</button>':'')
-          +(TABLET?'<span class="sub">Para cancelar, use o site no computador.</span>':!mine(x)?'<span class="sub">Só quem reservou pode cancelar.</span>':state.confirmId===x.id
+          +(TABLET?'<span class="sub">Para cancelar, use o aparelho em que a reserva foi feita.</span>':!mine(x)?'<span class="sub">Só dá para cancelar no aparelho em que a reserva foi feita.</span>':state.confirmId===x.id
             ?'<span class="sub">Cancelar esta reunião?</span><button class="btn sm danger" type="button" data-act="del-yes" data-id="'+esc(x.id)+'">Sim, cancelar</button><button class="btn sm" type="button" data-act="del-no">Manter</button>'
             :'<button class="btn sm danger" type="button" data-act="del" data-id="'+esc(x.id)+'">Cancelar reunião</button>')
           +'</div></div>';
@@ -477,7 +476,7 @@ var FIREBASE_CONFIG = {
       +'<section class="card" aria-labelledby="h-dia"><span class="eyebrow">Passo 1</span><h2 class="sec" id="h-dia">Escolha o dia</h2><div id="cal"></div></section>'
       +'<section class="card" aria-labelledby="h-hora"><span class="eyebrow">Passo 2</span><h2 class="sec" id="h-hora">Horário e duração</h2><div id="times"></div></section>'
       +'<section class="card full" aria-labelledby="h-setor"><span class="eyebrow">Passo 3</span><h2 class="sec" id="h-setor">Setor e assunto</h2><div id="setores"></div>'
-      +(TABLET?'<div class="field"><label for="nome-t">Seu nome</label><input id="nome-t" type="text" maxlength="60" autocomplete="off" placeholder="Nome e sobrenome"></div>':'')
+      +'<div class="field"><label for="nome-t">Seu nome</label><input id="nome-t" type="text" maxlength="60" autocomplete="'+(TABLET?'off':'name')+'" placeholder="Nome e sobrenome"></div>'
       +'<div class="field"><label for="assunto">Assunto (opcional)</label><input id="assunto" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Alinhamento semanal"></div>'
       +'<div id="just"></div>'
       +'<div id="resumo" class="resumo"></div><p id="book-err" class="err" role="alert" hidden></p></section></div>';
@@ -567,12 +566,12 @@ var FIREBASE_CONFIG = {
 
   function drawResumo(){
     var el=$('resumo');if(!el)return;
-    var ok=state.date&&state.start!=null&&setorAtual()&&canWrite&&justOk()&&(!TABLET||state.nomeT.trim().length>=2);
+    var ok=state.date&&state.start!=null&&setorAtual()&&canWrite&&justOk()&&state.nomeT.trim().length>=2;
     var txt;
     if(!state.date)txt='Escolha o dia, o horário e o setor';
     else if(state.start==null)txt=longDate(fromKey(state.date))+' · escolha o horário';
     else txt=longDate(fromKey(state.date))+' · '+fmt(state.start)+' às '+fmt(state.start+state.dur)+' ('+durLabel(state.dur)+')'+(setorAtual()?' · '+setorAtual():'');
-    el.innerHTML='<div style="min-width:0"><span class="eyebrow">Resumo</span><strong>'+esc(txt)+'</strong>'+(TABLET?'<span class="sub" style="display:block;margin-top:4px">'+(state.nomeT.trim().length>=2?'Reservando como '+esc(state.nomeT.trim())+' pelo tablet':'Digite seu nome para reservar')+'</span>':(user?'<span class="sub" style="display:block;margin-top:4px">Reservando como '+esc(userName())+'</span>':''))+(canWrite?'':'<span class="err" style="display:block;margin-top:6px">Seu acesso não permite agendar. Peça acesso de colaborador ao administrador.</span>')+'</div>'
+    el.innerHTML='<div style="min-width:0"><span class="eyebrow">Resumo</span><strong>'+esc(txt)+'</strong>'+'<span class="sub" style="display:block;margin-top:4px">'+(state.nomeT.trim().length>=2?'Reservando como '+esc(state.nomeT.trim())+(TABLET?' pelo tablet':''):'Digite seu nome para reservar')+'</span></div>'
       +'<button class="btn primary big" type="button" data-act="agendar"'+(ok?'':' disabled')+'>Agendar sala</button>';
   }
 
@@ -588,10 +587,11 @@ var FIREBASE_CONFIG = {
       state.start=null;drawTimes();drawResumo();
       showErr('Esse horário acabou de ser ocupado por outra reunião. Escolha outro horário.');return;
     }
-    if(TABLET&&state.nomeT.trim().length<2){showErr('Digite seu nome.');var nt=$('nome-t');if(nt)nt.focus();return}
+    if(state.nomeT.trim().length<2){showErr('Digite seu nome.');var nt=$('nome-t');if(nt)nt.focus();return}
     if(!justOk()){showErr('Reuniões com mais de 2h precisam de uma justificativa (mínimo de '+MIN_JUST+' caracteres).');var j=$('justificativa');if(j)j.focus();return}
     if(state.date===key(new Date())&&seg.start<minNow()){showErr('Esse horário já passou. Escolha um horário a partir de agora.');return}
-    var data={date:state.date,start:seg.start,end:seg.end,setor:setor,assunto:state.assunto.trim(),createdAt:new Date().toISOString(),uid:user?user.uid:'local',nome:TABLET?state.nomeT.trim().replace(/\s+/g,' '):(user?userName():'Demonstração')};
+    var data={date:state.date,start:seg.start,end:seg.end,setor:setor,assunto:state.assunto.trim(),createdAt:new Date().toISOString(),uid:user?user.uid:'local',nome:state.nomeT.trim().replace(/\s+/g,' ')};
+    lembrarNome(data.nome);
     if(TABLET)data.origem='tablet';
     if(precisaJust(state.dur))data.justificativa=state.just.trim();
     var btn=app.querySelector('[data-act="agendar"]');if(btn)btn.disabled=true;
@@ -599,7 +599,7 @@ var FIREBASE_CONFIG = {
       if(db){await db.collection('reunioes').add(data)}
       else{data.id='local-'+(++localSeq);meetings.push(data)}
       var salvo=Object.assign({},data);
-      state.start=null;state.dur=60;state.assunto='';state.just='';state.nomeT='';state.setor=null;state.outro=false;state.custom='';
+      state.start=null;state.dur=60;state.assunto='';state.just='';if(TABLET)state.nomeT='';state.setor=null;state.outro=false;state.custom='';
       state.openId=null;
       go('status');
       confirmar(salvo);
@@ -617,12 +617,12 @@ var FIREBASE_CONFIG = {
       state.confirmId=null;state.openId=null;
       toast('Reunião cancelada');
       renderStatus();
-    }catch(e){state.confirmId=null;toast('Não foi possível cancelar. Só quem reservou pode cancelar.');renderStatus()}
+    }catch(e){state.confirmId=null;toast('Não foi possível cancelar. Só dá para cancelar no aparelho em que a reserva foi feita.');renderStatus()}
   }
 
   async function estender(id){
     var x=meetings.filter(function(o){return o.id===id})[0];if(!x)return;
-    if(!mine(x)&&!TABLET)return toast('Só quem reservou pode estender a reunião.');
+    if(!mine(x)&&!TABLET)return toast('Só dá para estender no aparelho em que a reserva foi feita ou pelo tablet da sala.');
     var ei=extInfo(x);if(!ei.ok)return toast(ei.why||'Não é possível estender esta reunião.');
     var upd={end:x.end+EXTENSAO,estendida:true,estendidaEm:new Date().toISOString()};
     try{
@@ -754,122 +754,30 @@ var FIREBASE_CONFIG = {
     drawCal();drawTimes();drawJust();drawResumo();
   }
 
-  /* ---------- login (Firebase Authentication) ---------- */
-  var auth=null,user=null,authMode='login',pendingGo=null,busy=false,signingUp=false;
-  var DOMINIO='@gpssa.com.br';
-  function isCorp(e){return /^[^\s@]+@gpssa\.com\.br$/i.test(String(e||'').trim())}
-  function canBook(){return !!(user&&isCorp(user.email))}
-  function userName(){return user?(user.displayName||String(user.email||'').split('@')[0]):''}
+  /* ---------- acesso anônimo (sem cadastro e sem login) ----------
+     O site entra sozinho com um acesso anônimo do Firebase, invisível para a pessoa.
+     Isso identifica o navegador: só quem reservou, no mesmo navegador, pode cancelar. */
+  var auth=null,user=null,NOME_KEY='sala.nome';
+  function canBook(){return !auth||!!user}
   function mine(x){return auth?!!(user&&x.uid&&x.uid===user.uid):true}
-
-  function renderUserBox(){
-    var b=$('user-box');if(!b)return;
-    if(!auth){b.innerHTML='';return}
-    if(TABLET){b.innerHTML=user?'<span class="tablet-tag">Tablet da sala</span>':'<button class="btn sm" type="button" data-auth="open">Entrar (configurar tablet)</button>';return}
-    b.innerHTML=user
-      ?'<span class="user-name" title="'+esc(user.email)+'">'+esc(userName())+'</span><button class="btn sm" type="button" data-auth="logout">Sair</button>'
-      :'<button class="btn sm" type="button" data-auth="open">Entrar</button>';
+  function renderUserBox(){var b=$('user-box');if(b)b.innerHTML=TABLET?'<span class="tablet-tag">Tablet da sala</span>':''}
+  function conectar(){
+    if(!auth||auth.currentUser)return;
+    auth.signInAnonymously().catch(function(e){
+      aviso(e&&e.code==='auth/operation-not-allowed'?'O acesso anônimo ainda não foi ativado no Firebase (Authentication > Método de login > Anônimo).':'Não foi possível conectar. Verifique a internet e recarregue a página.');
+    });
   }
-
-  function xBtn(){return '<button class="auth-x" type="button" data-auth="close" aria-label="Fechar">✕</button>'}
-  function renderAuth(){
-    var h;
-    {
-      var su=authMode==='signup';
-      h='<div class="auth-top"><div><span class="eyebrow">Grupo GPS</span><h2 id="auth-title">'+(su?'Criar conta':'Entrar')+'</h2></div>'+xBtn()+'</div>'
-       +'<div class="tabs" role="tablist"><button class="tab" type="button" role="tab" aria-selected="'+(!su)+'" data-auth="tab-login">Entrar</button><button class="tab" type="button" role="tab" aria-selected="'+su+'" data-auth="tab-signup">Criar conta</button></div>'
-       +'<p class="hint">'+(su?'Use seu e-mail da empresa. Só e-mails '+DOMINIO+' podem marcar reunião.':'Entre com seu e-mail '+DOMINIO+' para marcar a reunião.')+'</p>'
-       +'<form id="auth-form" novalidate>'
-       +(su?'<div class="field"><label for="auth-nome">Nome</label><input id="auth-nome" type="text" autocomplete="name" maxlength="60" placeholder="Nome e sobrenome"></div>':'')
-       +'<div class="field"><label for="auth-email">E-mail da empresa</label><input id="auth-email" type="email" autocomplete="email" inputmode="email" placeholder="nome'+DOMINIO+'"></div>'
-       +'<div class="field"><label for="auth-senha">Senha</label><input id="auth-senha" type="password" autocomplete="'+(su?'new-password':'current-password')+'" placeholder="'+(su?'Mínimo de 6 caracteres':'Sua senha')+'"></div>'
-       +'<p id="auth-err" class="err" role="alert" hidden></p><p id="auth-info" class="hint ok" role="status" hidden></p>'
-       +'<button class="btn primary" type="submit">'+(su?'Criar conta':'Entrar')+'</button></form>'
-       +(su?'':'<div class="auth-row"><button class="btn sm" type="button" data-auth="reset">Esqueci minha senha</button></div>');
-    }
-    $('auth-card').innerHTML=h;
-  }
-  function authErr(t){var e=$('auth-err'),i=$('auth-info');if(i)i.hidden=true;if(e){e.textContent=t||'';e.hidden=!t}}
-  function authInfo(t){var e=$('auth-err'),i=$('auth-info');if(e)e.hidden=true;if(i){i.textContent=t||'';i.hidden=!t}}
-  function authMsg(err){
-    var m={
-      'auth/email-already-in-use':'Esse e-mail já tem conta. Use a aba Entrar.',
-      'auth/invalid-email':'E-mail inválido.',
-      'auth/weak-password':'Senha fraca. Use pelo menos 6 caracteres.',
-      'auth/user-not-found':'E-mail ou senha incorretos.',
-      'auth/wrong-password':'E-mail ou senha incorretos.',
-      'auth/invalid-credential':'E-mail ou senha incorretos.',
-      'auth/too-many-requests':'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
-      'auth/network-request-failed':'Sem conexão. Verifique a internet e tente de novo.',
-      'auth/operation-not-allowed':'O login por e-mail e senha ainda não foi ativado no Firebase.'
-    };
-    return m[err&&err.code]||'Não foi possível concluir. Tente de novo.';
-  }
-  function openAuth(mode,pending){
-    authMode=mode;pendingGo=pending||null;renderAuth();
-    $('auth').hidden=false;
-    var f=$('auth-email')||$('auth-card').querySelector('button.primary');if(f)f.focus();
-  }
-  function closeAuth(){$('auth').hidden=true;pendingGo=null}
-  function setBusy(v){busy=v;var b=$('auth-card').querySelector('button.primary');if(b)b.disabled=v}
-
-  document.addEventListener('submit',function(e){
-    if(e.target.id!=='auth-form')return;
-    e.preventDefault();if(busy||!auth)return;
-    var su=authMode==='signup',email=$('auth-email').value.trim(),senha=$('auth-senha').value;
-    var nome=su?$('auth-nome').value.trim().replace(/\s+/g,' '):'';
-    if(su&&nome.length<2)return authErr('Informe seu nome.');
-    if(!isCorp(email))return authErr('Use seu e-mail da empresa, terminado em '+DOMINIO+'.');
-    if(!senha)return authErr('Digite a senha.');
-    if(su&&senha.length<6)return authErr('A senha precisa ter pelo menos 6 caracteres.');
-    authErr('');setBusy(true);
-    var p=su
-      ?auth.createUserWithEmailAndPassword(email,senha).then(function(c){
-          return c.user.updateProfile({displayName:nome}).catch(function(){}).then(function(){
-            signingUp=false;user=auth.currentUser;renderUserBox();
-            var pg=pendingGo;closeAuth();toast('Conta criada. Olá, '+userName()+'!');
-            if(pg)go(pg);
-          });
-        })
-      :auth.signInWithEmailAndPassword(email,senha);
-    if(su)signingUp=true;
-    p.catch(function(err){signingUp=false;authErr(authMsg(err))}).then(function(){setBusy(false)});
-  });
-
-  document.addEventListener('click',function(e){
-    var b=e.target.closest('[data-auth]');
-    if(!b){if(e.target.id==='auth')closeAuth();return}
-    var a=b.dataset.auth;
-    if(a==='open')return openAuth('login',null);
-    if(a==='close')return closeAuth();
-    if(a==='logout'){closeAuth();if(auth)auth.signOut();return}
-    if(a==='tab-login'||a==='tab-signup'){
-      var em=$('auth-email')?$('auth-email').value:'';
-      authMode=a==='tab-signup'?'signup':'login';renderAuth();
-      if(em)$('auth-email').value=em;
-      return;
-    }
-    if(!auth)return;
-    if(a==='reset'){
-      var em2=$('auth-email').value.trim();
-      if(!isCorp(em2))return authErr('Digite seu e-mail '+DOMINIO+' acima para receber o link de nova senha.');
-      auth.sendPasswordResetEmail(em2).then(function(){authInfo('Enviamos o link para criar uma nova senha. Confira a caixa de entrada e o spam.')}).catch(function(err){authErr(authMsg(err))});
-    }
-  });
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('auth').hidden)closeAuth()});
-
+  function openAuth(){toast('Conectando… tente de novo em alguns segundos.');conectar()}
   function initAuth(){
-    auth=firebase.auth();auth.languageCode='pt-BR';
+    auth=firebase.auth();
     auth.onAuthStateChanged(function(u){
       user=u;renderUserBox();
-      if(signingUp)return;
-      if(canBook()&&!$('auth').hidden){
-        var p=pendingGo;closeAuth();toast('Olá, '+userName()+'!');
-        if(p)go(p);
-      }else if(!u&&state.screen==='book'){go('status')}
+      if(!u)conectar();
       if(state.screen==='status')renderStatus();else if(state.screen==='book')drawResumo();
     });
   }
+  function lembrarNome(n){if(TABLET)return;try{localStorage.setItem(NOME_KEY,n)}catch(e){}}
+  if(!TABLET){try{state.nomeT=localStorage.getItem(NOME_KEY)||''}catch(e){}}
 
   function aviso(t){$('aviso').textContent=t||'';$('aviso').hidden=!t}
 

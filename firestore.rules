@@ -3,21 +3,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isCompany() {
-      return request.auth != null
-        && request.auth.token.email.matches('.*@gpssa[.]com[.]br');
-    }
-
-    // Conta fixa do tablet na entrada da sala (modo ?tablet).
-    function isTablet() {
-      return request.auth != null
-        && request.auth.token.email == 'sala.tablet@gpssa.com.br';
+    // Sem cadastro/login: o site entra com acesso anônimo do Firebase (invisível).
+    function isSignedIn() {
+      return request.auth != null;
     }
 
     match /reunioes/{id} {
       allow read: if true;
 
-      allow create: if isCompany()
+      allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(['date','start','end','setor','assunto','nome','uid','createdAt','justificativa','origem'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nome is string
@@ -41,13 +35,10 @@ service cloud.firestore {
             || (request.resource.data.justificativa is string
                 && request.resource.data.justificativa.size() >= 20
                 && request.resource.data.justificativa.size() <= 300))
-        // Reservas feitas pelo tablet só podem vir da conta do tablet.
-        && (!('origem' in request.resource.data)
-            || (request.resource.data.origem == 'tablet' && isTablet()));
+        && (!('origem' in request.resource.data) || request.resource.data.origem == 'tablet');
 
-      // Estender: quem reservou (ou o tablet), uma única vez, exatamente +1h, até 18h.
-      allow update: if isCompany()
-        && (resource.data.get('uid', '') == request.auth.uid || isTablet())
+      // Estender: uma única vez, exatamente +1h, até 18h (o site confere se a hora seguinte está livre).
+      allow update: if isSignedIn()
         && resource.data.get('estendida', false) == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end','estendida','estendidaEm'])
         && request.resource.data.end == resource.data.end + 60
@@ -55,7 +46,7 @@ service cloud.firestore {
         && request.resource.data.estendida == true
         && request.resource.data.estendidaEm is string;
 
-      allow delete: if isCompany()
+      allow delete: if isSignedIn()
         && resource.data.get('uid', '') == request.auth.uid;
     }
   }
